@@ -7,6 +7,7 @@ document.addEventListener('DOMContentLoaded', () => {
   let currentUserPrivileges = null;
   let currentUserUsername = null;
   let currentUserDefaultAircraftId = null;
+  let editStartAnchor = null;
 
   // ---------- helpers ----------
   async function api(url, opts = {}) {
@@ -136,7 +137,11 @@ document.addEventListener('DOMContentLoaded', () => {
       },
       nowIndicator: true,
       selectable: true,
+      editable: true,
+      eventStartEditable: true,
+      eventDurationEditable: false,
       eventClick: handleEventClick,
+      eventDrop: handleEventDrop,
       select: handleDateSelect,
       events: fetchEvents,
       eventMouseEnter: handleEventMouseEnter,
@@ -151,6 +156,50 @@ document.addEventListener('DOMContentLoaded', () => {
       },
     });
     calendar.render();
+  }
+
+  async function handleEventDrop(info) {
+    const r = info.event.extendedProps;
+    const isAdmin = currentUserPrivileges === 'admin';
+    const isOwner = r.user_id === currentUserId;
+    const canEdit = (!r.completed_at && (isOwner || isAdmin)) || (r.completed_at && isAdmin);
+
+    if (!canEdit) {
+      info.revert();
+      return;
+    }
+
+    const movedStart = info.event.start;
+    let movedEnd = info.event.end;
+    if (!movedEnd && info.oldEvent.start && info.oldEvent.end) {
+      const originalDurationMs = info.oldEvent.end.getTime() - info.oldEvent.start.getTime();
+      movedEnd = new Date(movedStart.getTime() + originalDurationMs);
+    }
+
+    if (!movedStart || !movedEnd) {
+      info.revert();
+      return;
+    }
+
+    const payload = {
+      aircraft_id: parseInt(r.aircraft_id, 10),
+      user_id: parseInt(r.user_id, 10),
+      title: r.title,
+      start_time: toLocalISO(movedStart),
+      end_time: toLocalISO(movedEnd),
+      notes: r.notes || '',
+    };
+
+    try {
+      await api(`/api/reservations/${r.id}`, {
+        method: 'PUT',
+        body: JSON.stringify(payload),
+      });
+      calendar.refetchEvents();
+    } catch (err) {
+      info.revert();
+      alert(err.message);
+    }
   }
 
   
@@ -287,6 +336,7 @@ document.addEventListener('DOMContentLoaded', () => {
         populateResUserDropdown(r.user_id);
         document.getElementById('resStart').value = toLocalISO(r.start_time);
         document.getElementById('resEnd').value = toLocalISO(r.end_time);
+        editStartAnchor = new Date(r.start_time).toISOString();
         document.getElementById('resNotes').value = r.notes || '';
         document.getElementById('resError').classList.add('d-none');
 
@@ -377,9 +427,27 @@ document.addEventListener('DOMContentLoaded', () => {
   const resEndInput = document.getElementById('resEnd');
   if (resStartInput && resEndInput) {
     resStartInput.addEventListener('change', () => {
-      if (resEndInput.value) return;
       const v = resStartInput.value;
       if (!v) return;
+
+      if (editStartAnchor) {
+        const prevStart = new Date(editStartAnchor);
+        const nextStart = new Date(v);
+        if (Number.isNaN(prevStart.getTime()) || Number.isNaN(nextStart.getTime())) return;
+
+        const deltaMs = nextStart.getTime() - prevStart.getTime();
+        if (resEndInput.value) {
+          const currentEnd = new Date(resEndInput.value);
+          if (!Number.isNaN(currentEnd.getTime())) {
+            currentEnd.setTime(currentEnd.getTime() + deltaMs);
+            resEndInput.value = toLocalISO(currentEnd);
+          }
+        }
+        editStartAnchor = nextStart.toISOString();
+        return;
+      }
+
+      if (resEndInput.value) return;
       const d = new Date(v);
       if (Number.isNaN(d.getTime())) return;
       d.setHours(d.getHours() + 2);
@@ -445,6 +513,7 @@ document.addEventListener('DOMContentLoaded', () => {
       document.getElementById('reservationForm').reset();
       document.getElementById('resId').value = '';
       document.getElementById('resHobbsGroup').classList.add('d-none');
+      editStartAnchor = null;
       calendar.refetchEvents();
     } catch (err) {
       errDiv.textContent = err.message;
@@ -681,6 +750,7 @@ document.addEventListener('DOMContentLoaded', () => {
       document.getElementById('resBtnLabel').textContent = 'Create Reservation';
       document.getElementById('resError').classList.add('d-none');
       document.getElementById('resHobbsGroup').classList.add('d-none');
+      editStartAnchor = null;
       populateResUserDropdown();
       new bootstrap.Modal(document.getElementById('reservationModal')).show();
     });

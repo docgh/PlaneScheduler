@@ -3,6 +3,7 @@ const router = express.Router();
 const bcrypt = require('bcryptjs');
 const crypto = require('crypto');
 const pool = require('../config/db');
+const { notifyNewReservation } = require('../services/email');
 
 router.use(express.text({ type: ['text/calendar', 'application/ics', 'application/icalendar'], limit: '1mb' }));
 
@@ -354,6 +355,17 @@ async function getReservationRows(userId) {
   return rows;
 }
 
+async function notifySubscribedUsersForNewReservation(reservation, bookedBy) {
+  try {
+    const [acRows] = await pool.query('SELECT * FROM aircraft WHERE id = ?', [reservation.aircraft_id]);
+    if (!acRows.length) return;
+    // Non-blocking in caller; failures here should never fail the CalDAV write.
+    notifyNewReservation(reservation, acRows[0], bookedBy);
+  } catch (err) {
+    console.error('CalDAV reservation notification lookup error:', err.message || err);
+  }
+}
+
 function writablePrivilegeXml() {
   return `
     <d:current-user-privilege-set>
@@ -495,6 +507,18 @@ router.all('*', async (req, res) => {
         [aircraftId, req.user.id, parsed.title, parsed.start_time, parsed.end_time, parsed.notes || null]
       );
 
+      notifySubscribedUsersForNewReservation(
+        {
+          id: result.insertId,
+          aircraft_id: aircraftId,
+          title: parsed.title,
+          start_time: parsed.start_time,
+          end_time: parsed.end_time,
+          notes: parsed.notes || null,
+        },
+        req.user.username
+      );
+
       await setCaldavItemMapping(req.user.id, path, result.insertId);
       const location = `${rootPath}${path}`;
       res.set('Location', location);
@@ -593,6 +617,18 @@ router.all('*', async (req, res) => {
         `INSERT INTO reservations (aircraft_id, user_id, title, start_time, end_time, notes)
          VALUES (?, ?, ?, ?, ?, ?)`,
         [source.aircraft_id, req.user.id, source.title, source.start_time, source.end_time, source.notes || null]
+      );
+
+      notifySubscribedUsersForNewReservation(
+        {
+          id: insertResult.insertId,
+          aircraft_id: source.aircraft_id,
+          title: source.title,
+          start_time: source.start_time,
+          end_time: source.end_time,
+          notes: source.notes || null,
+        },
+        req.user.username
       );
 
       await setCaldavItemMapping(req.user.id, destinationPath, insertResult.insertId);
