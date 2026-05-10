@@ -12,6 +12,8 @@ CREATE TABLE IF NOT EXISTS users (
   password VARCHAR(255) NOT NULL,
   email VARCHAR(100) NOT NULL UNIQUE,
   privileges ENUM('admin', 'maintainer', 'user', 'pending') NOT NULL DEFAULT 'pending',
+  default_aircraft_id INT NULL,
+  INDEX idx_users_default_aircraft_id (default_aircraft_id),
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB;
 
@@ -66,6 +68,19 @@ CREATE TABLE IF NOT EXISTS user_aircraft_subscriptions (
   PRIMARY KEY (user_id, aircraft_id),
   FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
   FOREIGN KEY (aircraft_id) REFERENCES aircraft(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+-- CalDAV item mappings (user-specific href to reservation id);
+CREATE TABLE IF NOT EXISTS caldav_item_mappings (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  user_id INT NOT NULL,
+  href_path VARCHAR(191) NOT NULL,
+  reservation_id INT NOT NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_caldav_item_user_href (user_id, href_path),
+  UNIQUE KEY uq_caldav_item_user_reservation (user_id, reservation_id),
+  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+  FOREIGN KEY (reservation_id) REFERENCES reservations(id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
 
 -- Seed a default admin user (password: admin123) only if no users exist

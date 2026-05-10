@@ -77,7 +77,13 @@ router.get('/', async (req, res) => {
   try {
     const { aircraft_id, start, end } = req.query;
     let query = `
-      SELECT r.*, a.tail_number, a.make, a.model, a.last_hobbs, u.username
+      SELECT r.id, r.aircraft_id, r.user_id, r.title,
+             DATE_FORMAT(r.start_time, '%Y-%m-%dT%H:%i:%s') AS start_time,
+             DATE_FORMAT(r.end_time, '%Y-%m-%dT%H:%i:%s') AS end_time,
+             r.notes, r.start_hobbs, r.end_hobbs,
+             DATE_FORMAT(r.completed_at, '%Y-%m-%dT%H:%i:%s') AS completed_at,
+             DATE_FORMAT(r.created_at, '%Y-%m-%dT%H:%i:%s') AS created_at,
+             a.tail_number, a.make, a.model, a.last_hobbs, u.username
       FROM reservations r
       JOIN aircraft a ON r.aircraft_id = a.id
       JOIN users u ON r.user_id = u.id

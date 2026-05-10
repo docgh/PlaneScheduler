@@ -2,6 +2,7 @@
 document.addEventListener('DOMContentLoaded', () => {
   let aircraft = [];
   let subscriptions = new Set();
+  let defaultAircraftId = null;
 
   const copyBtn = document.getElementById('copyCaldavBtn');
   const caldavInput = document.getElementById('caldavUrl');
@@ -43,13 +44,40 @@ document.addEventListener('DOMContentLoaded', () => {
     return div.innerHTML;
   }
 
+  function renderDefaultAircraft() {
+    const selectEl = document.getElementById('defaultAircraft');
+    if (!selectEl) return;
+
+    const currentValue = defaultAircraftId == null ? '' : String(defaultAircraftId);
+    selectEl.innerHTML = '<option value="">All Aircraft</option>';
+    aircraft.forEach(ac => {
+      const opt = document.createElement('option');
+      opt.value = String(ac.id);
+      opt.textContent = `${ac.tail_number} - ${ac.make} ${ac.model}`;
+      selectEl.appendChild(opt);
+    });
+
+    selectEl.value = currentValue;
+    if (selectEl.value !== currentValue) {
+      selectEl.value = '';
+    }
+
+    // If only one aircraft exists, default is managed automatically.
+    selectEl.disabled = aircraft.length === 1;
+  }
+
   // ---------- Notification Subscriptions ----------
   async function loadSubscriptions() {
     try {
       aircraft = await api('/api/aircraft');
-      const subIds = await api('/api/subscriptions');
+      const [subIds, settings] = await Promise.all([
+        api('/api/subscriptions'),
+        api('/api/settings'),
+      ]);
       subscriptions = new Set(subIds);
+      defaultAircraftId = settings.default_aircraft_id;
       renderSubscriptions();
+      renderDefaultAircraft();
     } catch (err) {
       console.error('Failed to load subscriptions:', err);
     }
@@ -135,6 +163,41 @@ document.addEventListener('DOMContentLoaded', () => {
       spinner.classList.add('d-none');
     }
   });
+
+  // ---------- Default Aircraft ----------
+  const saveDefaultAircraftBtn = document.getElementById('saveDefaultAircraftBtn');
+  if (saveDefaultAircraftBtn) {
+    saveDefaultAircraftBtn.addEventListener('click', async () => {
+      const selectEl = document.getElementById('defaultAircraft');
+      const errDiv = document.getElementById('defaultAircraftError');
+      const successDiv = document.getElementById('defaultAircraftSuccess');
+      const spinner = document.getElementById('defaultAircraftSpinner');
+
+      errDiv.classList.add('d-none');
+      successDiv.classList.add('d-none');
+
+      const selected = selectEl.value ? parseInt(selectEl.value, 10) : null;
+
+      saveDefaultAircraftBtn.disabled = true;
+      spinner.classList.remove('d-none');
+      try {
+        const result = await api('/api/settings/default-aircraft', {
+          method: 'PATCH',
+          body: JSON.stringify({ default_aircraft_id: selected }),
+        });
+        defaultAircraftId = result.default_aircraft_id;
+        renderDefaultAircraft();
+        successDiv.textContent = 'Default aircraft updated.';
+        successDiv.classList.remove('d-none');
+      } catch (err) {
+        errDiv.textContent = err.message;
+        errDiv.classList.remove('d-none');
+      } finally {
+        saveDefaultAircraftBtn.disabled = false;
+        spinner.classList.add('d-none');
+      }
+    });
+  }
 
   // ---------- Init ----------
   loadSubscriptions();

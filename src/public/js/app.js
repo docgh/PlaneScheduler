@@ -6,6 +6,7 @@ document.addEventListener('DOMContentLoaded', () => {
   let currentUserId = null;
   let currentUserPrivileges = null;
   let currentUserUsername = null;
+  let currentUserDefaultAircraftId = null;
 
   // ---------- helpers ----------
   async function api(url, opts = {}) {
@@ -67,15 +68,31 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // Hide aircraft selector if only one aircraft
     const selectRow = document.getElementById('aircraftSelectGroup');
+    const aircraftSelect = document.getElementById('aircraftSelect');
     if (selectRow) {
       if (aircraft.length <= 1) {
         selectRow.style.display = 'none';
-        if (aircraft.length === 1) {
-          document.getElementById('aircraftSelect').value = aircraft[0].id;
+        if (aircraft.length === 1 && aircraftSelect) {
+          aircraftSelect.value = aircraft[0].id;
         }
       } else {
         selectRow.style.display = '';
+        if (aircraftSelect && currentUserDefaultAircraftId != null) {
+          const defaultExists = aircraft.some(ac => ac.id === currentUserDefaultAircraftId);
+          if (defaultExists) {
+            aircraftSelect.value = String(currentUserDefaultAircraftId);
+          }
+        }
       }
+    }
+  }
+
+  async function loadUserSettings() {
+    try {
+      const settings = await api('/api/settings');
+      currentUserDefaultAircraftId = settings.default_aircraft_id;
+    } catch (_err) {
+      currentUserDefaultAircraftId = null;
     }
   }
 
@@ -650,6 +667,7 @@ document.addEventListener('DOMContentLoaded', () => {
       currentUserUsername = userEl.dataset.userUsername;
     }
 
+    await loadUserSettings();
     await loadAircraft();
     await loadUsersForDropdown();
     initCalendar();

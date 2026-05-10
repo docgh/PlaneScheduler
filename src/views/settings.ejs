@@ -43,6 +43,32 @@
       <div class="col-lg-8">
         <h4 class="mb-4"><i class="bi bi-gear"></i> User Settings</h4>
 
+        <!-- Default Aircraft -->
+        <div class="card shadow-sm mb-4">
+          <div class="card-header bg-light">
+            <strong><i class="bi bi-airplane"></i> Default Aircraft</strong>
+            <small class="text-muted ms-2">Used as your default filter on the dashboard</small>
+          </div>
+          <div class="card-body">
+            <div class="row g-2 align-items-end">
+              <div class="col-md-8">
+                <label for="defaultAircraft" class="form-label">Preferred aircraft</label>
+                <select id="defaultAircraft" class="form-select">
+                  <option value="">All Aircraft</option>
+                </select>
+              </div>
+              <div class="col-md-4">
+                <button class="btn btn-primary w-100" type="button" id="saveDefaultAircraftBtn">
+                  <span class="spinner-border spinner-border-sm d-none" id="defaultAircraftSpinner"></span>
+                  Save Default
+                </button>
+              </div>
+            </div>
+            <div id="defaultAircraftError" class="alert alert-danger mt-3 mb-0 d-none"></div>
+            <div id="defaultAircraftSuccess" class="alert alert-success mt-3 mb-0 d-none"></div>
+          </div>
+        </div>
+
         <!-- Change Password -->
         <div class="card shadow-sm mb-4">
           <div class="card-header bg-light">

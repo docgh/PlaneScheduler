@@ -16,6 +16,7 @@ const reservationRoutes = require('./routes/reservations');
 const issueRoutes = require('./routes/issues');
 const userRoutes = require('./routes/users');
 const subscriptionRoutes = require('./routes/subscriptions');
+const settingsRoutes = require('./routes/settings');
 const pageRoutes = require('./routes/pages');
 const caldavRoutes = require('./routes/caldav');
 
@@ -105,6 +106,7 @@ app.use('/api/reservations', ensureAuthenticated, reservationRoutes);
 app.use('/api/issues', ensureAuthenticated, issueRoutes);
 app.use('/api/users', ensureAdmin, userRoutes);
 app.use('/api/subscriptions', ensureAuthenticated, subscriptionRoutes);
+app.use('/api/settings', ensureAuthenticated, settingsRoutes);
 app.use('/caldav', caldavRoutes);
 
 // Error handler
