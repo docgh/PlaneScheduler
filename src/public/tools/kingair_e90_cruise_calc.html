@@ -1,0 +1,545 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>King Air E90 — Cruise Performance</title>
+<link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Barlow+Condensed:wght@300;400;600;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #0a0e14;
+    --panel: #111720;
+    --border: #1e2d40;
+    --accent: #00c8ff;
+    --accent2: #ff6b35;
+    --warn: #ffd166;
+    --text: #c8dae8;
+    --text-dim: #4a6278;
+    --green: #06d6a0;
+    --red: #ef476f;
+    --mono: 'Share Tech Mono', monospace;
+    --sans: 'Barlow Condensed', sans-serif;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    min-height: 100vh;
+    padding: 2rem 1rem;
+    background-image:
+      radial-gradient(ellipse 60% 40% at 50% -10%, rgba(0,200,255,0.07) 0%, transparent 70%),
+      repeating-linear-gradient(0deg, transparent, transparent 39px, rgba(0,200,255,0.03) 39px, rgba(0,200,255,0.03) 40px),
+      repeating-linear-gradient(90deg, transparent, transparent 39px, rgba(0,200,255,0.03) 39px, rgba(0,200,255,0.03) 40px);
+  }
+
+  .container {
+    max-width: 820px;
+    margin: 0 auto;
+  }
+
+  header {
+    text-align: center;
+    margin-bottom: 2.5rem;
+    position: relative;
+  }
+
+  .aircraft-id {
+    font-family: var(--mono);
+    color: var(--accent);
+    font-size: 0.75rem;
+    letter-spacing: 0.3em;
+    text-transform: uppercase;
+    margin-bottom: 0.4rem;
+    opacity: 0.7;
+  }
+
+  h1 {
+    font-family: var(--sans);
+    font-weight: 700;
+    font-size: clamp(1.8rem, 5vw, 3rem);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #fff;
+    line-height: 1;
+  }
+
+  h1 span { color: var(--accent); }
+
+  .subtitle {
+    font-family: var(--mono);
+    font-size: 0.7rem;
+    color: var(--text-dim);
+    letter-spacing: 0.2em;
+    margin-top: 0.5rem;
+  }
+
+  .divider {
+    height: 1px;
+    background: linear-gradient(90deg, transparent, var(--accent), transparent);
+    margin: 1.5rem 0;
+    opacity: 0.4;
+  }
+
+  .inputs-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 1rem;
+    margin-bottom: 1.5rem;
+  }
+
+  @media (max-width: 560px) {
+    .inputs-grid { grid-template-columns: 1fr; }
+  }
+
+  .field {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    padding: 1.2rem 1rem 0.9rem;
+    position: relative;
+    clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 12px 100%, 0 calc(100% - 12px));
+    transition: border-color 0.2s;
+  }
+
+  .field:focus-within {
+    border-color: var(--accent);
+  }
+
+  .field label {
+    display: block;
+    font-family: var(--mono);
+    font-size: 0.65rem;
+    letter-spacing: 0.2em;
+    color: var(--accent);
+    text-transform: uppercase;
+    margin-bottom: 0.5rem;
+  }
+
+  .field input, .field select {
+    width: 100%;
+    background: transparent;
+    border: none;
+    outline: none;
+    color: #fff;
+    font-family: var(--mono);
+    font-size: 1.4rem;
+    font-weight: 400;
+  }
+
+  .field input::placeholder { color: var(--text-dim); font-size: 1rem; }
+
+  .field .unit {
+    position: absolute;
+    bottom: 0.9rem;
+    right: 1rem;
+    font-family: var(--mono);
+    font-size: 0.65rem;
+    color: var(--text-dim);
+    letter-spacing: 0.1em;
+  }
+
+  /* Slider */
+  .field input[type=range] {
+    -webkit-appearance: none;
+    height: 3px;
+    background: var(--border);
+    border-radius: 2px;
+    cursor: pointer;
+    font-size: unset;
+    margin-top: 0.3rem;
+  }
+
+  .field input[type=range]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 14px;
+    height: 14px;
+    background: var(--accent);
+    border-radius: 50%;
+    box-shadow: 0 0 8px var(--accent);
+  }
+
+  .field select {
+    font-size: 1.3rem;
+    cursor: pointer;
+  }
+
+  .field select option { background: #111720; }
+
+  .calc-btn {
+    width: 100%;
+    background: transparent;
+    border: 1px solid var(--accent);
+    color: var(--accent);
+    font-family: var(--sans);
+    font-weight: 600;
+    font-size: 1rem;
+    letter-spacing: 0.3em;
+    text-transform: uppercase;
+    padding: 1rem;
+    cursor: pointer;
+    clip-path: polygon(0 0, calc(100% - 16px) 0, 100% 16px, 100% 100%, 16px 100%, 0 calc(100% - 16px));
+    transition: all 0.2s;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .calc-btn::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: var(--accent);
+    opacity: 0;
+    transition: opacity 0.2s;
+  }
+
+  .calc-btn:hover { color: #fff; }
+  .calc-btn:hover::before { opacity: 0.15; }
+  .calc-btn:active { transform: scale(0.99); }
+
+  .results {
+    margin-top: 1.5rem;
+    display: none;
+    animation: fadeIn 0.4s ease;
+  }
+
+  @keyframes fadeIn {
+    from { opacity: 0; transform: translateY(10px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  .results.visible { display: block; }
+
+  .result-section-title {
+    font-family: var(--mono);
+    font-size: 0.65rem;
+    letter-spacing: 0.3em;
+    color: var(--text-dim);
+    text-transform: uppercase;
+    margin-bottom: 0.8rem;
+    padding-left: 0.5rem;
+    border-left: 2px solid var(--accent);
+  }
+
+  .results-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 1rem;
+    margin-bottom: 1.5rem;
+  }
+
+  @media (max-width: 560px) {
+    .results-grid { grid-template-columns: 1fr; }
+  }
+
+  .result-card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    padding: 1.2rem 1rem;
+    clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 10px 100%, 0 calc(100% - 10px));
+  }
+
+  .result-card.accent-card {
+    border-color: var(--accent);
+    background: rgba(0,200,255,0.04);
+  }
+
+  .result-card.warn-card {
+    border-color: var(--warn);
+    background: rgba(255,209,102,0.04);
+  }
+
+  .result-card .r-label {
+    font-family: var(--mono);
+    font-size: 0.6rem;
+    letter-spacing: 0.2em;
+    color: var(--text-dim);
+    text-transform: uppercase;
+    margin-bottom: 0.4rem;
+  }
+
+  .result-card .r-value {
+    font-family: var(--mono);
+    font-size: 2rem;
+    color: #fff;
+    font-weight: 400;
+    line-height: 1;
+  }
+
+  .result-card.accent-card .r-value { color: var(--accent); }
+  .result-card.warn-card .r-value { color: var(--warn); }
+
+  .result-card .r-unit {
+    font-family: var(--mono);
+    font-size: 0.65rem;
+    color: var(--text-dim);
+    margin-top: 0.3rem;
+  }
+
+  .reduced-section {
+    border: 1px solid var(--accent2);
+    background: rgba(255,107,53,0.04);
+    padding: 1.2rem;
+    clip-path: polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 14px 100%, 0 calc(100% - 14px));
+  }
+
+  .reduced-section .r-label-main {
+    font-family: var(--mono);
+    font-size: 0.65rem;
+    letter-spacing: 0.25em;
+    color: var(--accent2);
+    text-transform: uppercase;
+    margin-bottom: 1rem;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+  }
+
+  .reduced-section .r-label-main::after {
+    content: '';
+    flex: 1;
+    height: 1px;
+    background: var(--accent2);
+    opacity: 0.3;
+  }
+
+  .reduced-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 1rem;
+  }
+
+  @media (max-width: 560px) {
+    .reduced-grid { grid-template-columns: 1fr; }
+  }
+
+  .r-mini-label {
+    font-family: var(--mono);
+    font-size: 0.58rem;
+    letter-spacing: 0.15em;
+    color: var(--text-dim);
+    text-transform: uppercase;
+    margin-bottom: 0.3rem;
+  }
+
+  .r-mini-val {
+    font-family: var(--mono);
+    font-size: 1.6rem;
+    color: var(--accent2);
+  }
+
+  .r-mini-unit {
+    font-family: var(--mono);
+    font-size: 0.6rem;
+    color: var(--text-dim);
+    margin-top: 0.2rem;
+  }
+
+  .interp-note {
+    font-family: var(--mono);
+    font-size: 0.62rem;
+    color: var(--text-dim);
+    margin-top: 1.2rem;
+    padding: 0.8rem;
+    border: 1px dashed var(--border);
+    line-height: 1.7;
+  }
+
+  .interp-note span { color: var(--accent); }
+
+  .error-msg {
+    background: rgba(239,71,111,0.1);
+    border: 1px solid var(--red);
+    color: var(--red);
+    padding: 1rem;
+    font-family: var(--mono);
+    font-size: 0.8rem;
+    margin-top: 1rem;
+    clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 10px 100%, 0 calc(100% - 10px));
+    display: none;
+  }
+
+  .error-msg.visible { display: block; }
+
+  .isa-hint {
+    font-family: var(--mono);
+    font-size: 0.6rem;
+    color: var(--text-dim);
+    margin-top: 0.4rem;
+    text-align: center;
+  }
+
+  .corner-deco {
+    position: fixed;
+    top: 1rem;
+    right: 1rem;
+    font-family: var(--mono);
+    font-size: 0.6rem;
+    color: var(--text-dim);
+    opacity: 0.4;
+    letter-spacing: 0.1em;
+  }
+
+  .inputs-grid { }   /* already defined above */
+
+  .weight-display {
+    margin-top: 0.8rem;
+    margin-bottom: 0.2rem;
+  }
+
+  .weight-breakdown {
+    display: flex;
+    align-items: center;
+    gap: 0.8rem;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    padding: 0.8rem 1.2rem;
+    clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 10px 100%, 0 calc(100% - 10px));
+    flex-wrap: wrap;
+  }
+
+  .wb-item {
+    font-family: var(--mono);
+    font-size: 0.7rem;
+    color: var(--text-dim);
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+  }
+
+  .wb-val {
+    color: var(--text);
+    margin-left: 0.3rem;
+  }
+
+  .wb-sep {
+    font-family: var(--mono);
+    color: var(--text-dim);
+    font-size: 0.8rem;
+  }
+
+  .wb-total {
+    font-weight: 600;
+    color: var(--accent);
+    font-size: 0.8rem;
+  }
+
+  .wb-total .wb-val { color: var(--accent); font-size: 1.1rem; }
+
+  .wb-unit {
+    font-size: 0.6rem;
+    color: var(--text-dim);
+    margin-left: 0.2rem;
+  }
+
+  .gross-warn {
+    color: var(--red) !important;
+  }
+
+</style>
+</head>
+<body>
+
+<div class="corner-deco">1900 RPM // MAX CRUISE</div>
+
+<div class="container">
+  <header>
+    <div class="aircraft-id">Beechcraft // King Air E90</div>
+    <h1>Cruise <span>Performance</span></h1>
+    <div class="subtitle">MAX RECOMMENDED CRUISE POWER // 1900 RPM // INTERPOLATED</div>
+  </header>
+
+  <div class="divider"></div>
+
+  <div class="inputs-grid">
+    <div class="field">
+      <label>IOAT</label>
+      <input type="number" id="ioat" placeholder="e.g. -15" min="-100" max="150" step="1">
+      <span class="unit">°C</span>
+    </div>
+    <div class="field">
+      <label>Pressure Altitude</label>
+      <input type="number" id="altitude" placeholder="e.g. 18" min="0" max="31" step="0.5">
+      <span class="unit">×1,000 FT</span>
+    </div>
+    <div class="field">
+      <label>Fuel Weight</label>
+      <input type="number" id="fuel" placeholder="e.g. 1200" min="0" max="3000" step="10">
+      <span class="unit">LBS</span>
+    </div>
+    <div class="field">
+      <label>Passenger Weight</label>
+      <input type="number" id="pax" placeholder="e.g. 800" min="0" max="3000" step="10">
+      <span class="unit">LBS</span>
+    </div>
+  </div>
+
+  <div class="weight-display" id="weight-display" style="display:none">
+    <div class="weight-breakdown">
+      <span class="wb-item">Base <span class="wb-val">7,442</span></span>
+      <span class="wb-sep">+</span>
+      <span class="wb-item">Fuel <span class="wb-val" id="wb-fuel">0</span></span>
+      <span class="wb-sep">+</span>
+      <span class="wb-item">Pax <span class="wb-val" id="wb-pax">0</span></span>
+      <span class="wb-sep">=</span>
+      <span class="wb-item wb-total">Gross <span class="wb-val" id="wb-gross">—</span> <span class="wb-unit">LBS</span></span>
+    </div>
+  </div>
+
+  <div class="isa-hint" id="isa-hint"></div>
+
+  <div class="divider"></div>
+
+  <button class="calc-btn" id="calculate-btn">▶ &nbsp; Compute Performance</button>
+
+  <div class="error-msg" id="error-msg"></div>
+
+  <div class="results" id="results">
+    <br>
+    <div class="result-section-title">Interpolated Values</div>
+    <div class="results-grid">
+      <div class="result-card accent-card">
+        <div class="r-label">Torque / Engine</div>
+        <div class="r-value" id="r-torque">—</div>
+        <div class="r-unit">FT·LBS</div>
+      </div>
+      <div class="result-card accent-card">
+        <div class="r-label">Fuel Flow / Engine</div>
+        <div class="r-value" id="r-ff">—</div>
+        <div class="r-unit">LBS / HR</div>
+      </div>
+      <div class="result-card warn-card">
+        <div class="r-label">True Airspeed</div>
+        <div class="r-value" id="r-tas">—</div>
+        <div class="r-unit">KNOTS TAS</div>
+      </div>
+    </div>
+
+    <div class="reduced-section">
+      <div class="r-label-main">— 10% Power Reduction Applied</div>
+      <div class="reduced-grid">
+        <div>
+          <div class="r-mini-label">Torque / Engine</div>
+          <div class="r-mini-val" id="r-torque-10">—</div>
+          <div class="r-mini-unit">FT·LBS</div>
+        </div>
+        <div>
+          <div class="r-mini-label">Fuel Flow / Engine</div>
+          <div class="r-mini-val" id="r-ff-10">—</div>
+          <div class="r-mini-unit">LBS / HR</div>
+        </div>
+        <div>
+          <div class="r-mini-label">True Airspeed</div>
+          <div class="r-mini-val" id="r-tas-10">—</div>
+          <div class="r-mini-unit">KNOTS TAS</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="interp-note" id="interp-note"></div>
+  </div>
+</div>
+
+<script src="./kingair_e90_cruise_calc.js"></script>
+</body>
+</html>

@@ -6,6 +6,7 @@ const pool = require('../config/db');
 const { notifyNewReservation } = require('../services/email');
 
 router.use(express.text({ type: ['text/calendar', 'application/ics', 'application/icalendar'], limit: '1mb' }));
+router.use(express.text({ type: ['application/xml', 'text/xml', 'application/dav+xml'], limit: '1mb' }));
 
 function escapeXml(value) {
   return String(value ?? '')
@@ -151,6 +152,255 @@ function caldavItemEtag(row) {
     row.created_at || '',
   ].join('|');
   return `"caldav-${crypto.createHash('sha1').update(payload).digest('hex')}"`;
+}
+
+function syncStateFromRows(rows, username) {
+  const entries = rows.map((row) => {
+    const hrefPath = row.href_path || defaultItemPathForReservation(username, row.id);
+    return { hrefPath, etag: caldavItemEtag(row) };
+  }).sort((a, b) => a.hrefPath.localeCompare(b.hrefPath));
+  return entries;
+}
+
+function encodeSyncToken(entries) {
+  const json = JSON.stringify(entries);
+  const b64 = Buffer.from(json, 'utf8').toString('base64')
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/g, '');
+  return `urn:psync:${b64}`;
+}
+
+function decodeSyncToken(token) {
+  const prefix = 'urn:psync:';
+  if (!token || !String(token).startsWith(prefix)) return null;
+
+  const encoded = String(token).slice(prefix.length);
+  if (!encoded) return null;
+
+  const base64 = encoded.replace(/-/g, '+').replace(/_/g, '/');
+  const padded = base64 + '='.repeat((4 - (base64.length % 4)) % 4);
+
+  try {
+    const parsed = JSON.parse(Buffer.from(padded, 'base64').toString('utf8'));
+    if (!Array.isArray(parsed)) return null;
+    const map = new Map();
+    parsed.forEach((entry) => {
+      if (!entry || typeof entry.hrefPath !== 'string' || typeof entry.etag !== 'string') return;
+      map.set(entry.hrefPath, entry.etag);
+    });
+    return map;
+  } catch (_err) {
+    return null;
+  }
+}
+
+function parseSyncTokenFromBody(body) {
+  const text = String(body || '');
+  const cdataMatch = text.match(/<(?:[a-z0-9_-]+:)?sync-token[^>]*>\s*<!\[CDATA\[([\s\S]*?)\]\]>\s*<\/(?:[a-z0-9_-]+:)?sync-token>/i);
+  if (cdataMatch) return cdataMatch[1].trim();
+
+  const match = text.match(/<(?:[a-z0-9_-]+:)?sync-token[^>]*>([\s\S]*?)<\/(?:[a-z0-9_-]+:)?sync-token>/i);
+  if (!match) return null;
+
+  const raw = match[1].trim();
+  if (!raw) return null;
+
+  return raw
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'");
+}
+
+function isSyncCollectionReport(body) {
+  return /<(?:[a-z0-9_-]+:)?sync-collection\b/i.test(String(body || ''));
+}
+
+function isCalendarQueryReport(body) {
+  return /<(?:[a-z0-9_-]+:)?calendar-query\b/i.test(String(body || ''));
+}
+
+function isCalendarMultigetReport(body) {
+  return /<(?:[a-z0-9_-]+:)?calendar-multiget\b/i.test(String(body || ''));
+}
+
+function supportedReportSetXml() {
+  return `
+    <d:supported-report-set>
+      <d:supported-report><d:report><cal:calendar-query/></d:report></d:supported-report>
+      <d:supported-report><d:report><cal:calendar-multiget/></d:report></d:supported-report>
+      <d:supported-report><d:report><d:sync-collection/></d:report></d:supported-report>
+    </d:supported-report-set>`;
+}
+
+function parseRequestedPropsFromReportBody(body) {
+  const text = String(body || '');
+  const wantsEtag = /<(?:[a-z0-9_-]+:)?getetag\b/i.test(text);
+  const wantsCalendarData = /<(?:[a-z0-9_-]+:)?calendar-data\b/i.test(text);
+
+  if (!wantsEtag && !wantsCalendarData) {
+    return { includeEtag: true, includeCalendarData: true };
+  }
+
+  return {
+    includeEtag: wantsEtag,
+    includeCalendarData: wantsCalendarData,
+  };
+}
+
+function parseCompactDateTimeForRange(value) {
+  const v = String(value || '').trim();
+  if (!v) return null;
+
+  const dateOnly = v.match(/^(\d{4})(\d{2})(\d{2})$/);
+  if (dateOnly) {
+    const [, y, m, d] = dateOnly;
+    return new Date(Number(y), Number(m) - 1, Number(d), 0, 0, 0, 0);
+  }
+
+  const utc = v.match(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/);
+  if (utc) {
+    const [, y, m, d, hh, mm, ss] = utc;
+    return new Date(Date.UTC(Number(y), Number(m) - 1, Number(d), Number(hh), Number(mm), Number(ss)));
+  }
+
+  const floating = v.match(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})$/);
+  if (floating) {
+    const [, y, m, d, hh, mm, ss] = floating;
+    return new Date(Number(y), Number(m) - 1, Number(d), Number(hh), Number(mm), Number(ss), 0);
+  }
+
+  const parsed = new Date(v);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+}
+
+function parseTimeRangeFromCalendarQuery(body) {
+  const text = String(body || '');
+  const match = text.match(/<(?:[a-z0-9_-]+:)?time-range\b([^>]*)\/?>(?:\s*<\/(?:[a-z0-9_-]+:)?time-range>)?/i);
+  if (!match) return null;
+
+  const attrs = match[1] || '';
+  const startMatch = attrs.match(/\bstart\s*=\s*"([^"]+)"/i);
+  const endMatch = attrs.match(/\bend\s*=\s*"([^"]+)"/i);
+
+  const start = startMatch ? parseCompactDateTimeForRange(startMatch[1]) : null;
+  const end = endMatch ? parseCompactDateTimeForRange(endMatch[1]) : null;
+
+  return { start, end };
+}
+
+function rowIntersectsTimeRange(row, range) {
+  if (!range || (!range.start && !range.end)) return true;
+  const eventStart = new Date(row.start_time);
+  const eventEnd = new Date(row.end_time);
+  if (Number.isNaN(eventStart.getTime()) || Number.isNaN(eventEnd.getTime())) return false;
+
+  if (range.start && eventEnd <= range.start) return false;
+  if (range.end && eventStart >= range.end) return false;
+  return true;
+}
+
+function normalizeReportHrefToItemPath(hrefValue, rootPath, username) {
+  let raw = String(hrefValue || '').trim();
+  if (!raw) return null;
+
+  try {
+    if (/^https?:\/\//i.test(raw)) {
+      raw = new URL(raw).pathname || '';
+    }
+  } catch (_err) {
+    return null;
+  }
+
+  raw = unfoldPath(raw);
+
+  if (raw.startsWith(rootPath + '/')) {
+    raw = raw.slice(rootPath.length);
+  }
+
+  if (!isCalendarItemPath(raw, username)) return null;
+  return raw;
+}
+
+function parseRequestedItemHrefsFromReportBody(body, rootPath, username) {
+  const text = String(body || '');
+  const matches = text.match(/<(?:[a-z0-9_-]+:)?href[^>]*>([\s\S]*?)<\/(?:[a-z0-9_-]+:)?href>/ig) || [];
+  const uniquePaths = new Set();
+
+  matches.forEach((entry) => {
+    const valueMatch = entry.match(/>([\s\S]*?)<\//);
+    if (!valueMatch) return;
+    const unescaped = valueMatch[1]
+      .replace(/&amp;/g, '&')
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/&quot;/g, '"')
+      .replace(/&apos;/g, "'")
+      .trim();
+    const normalized = normalizeReportHrefToItemPath(unescaped, rootPath, username);
+    if (normalized) uniquePaths.add(normalized);
+  });
+
+  return Array.from(uniquePaths);
+}
+
+function parseSyncTokenFromIfHeader(ifHeaderValue) {
+  const text = String(ifHeaderValue || '');
+  if (!text) return null;
+
+  // Common DAV form: If: </path/> (<urn:...>)
+  const urnInAngles = text.match(/<\s*(urn:[^>\s]+)\s*>/i);
+  if (urnInAngles) return urnInAngles[1].trim();
+
+  const urnInParens = text.match(/\(\s*"?(urn:[^)"\s]+)"?\s*\)/i);
+  if (urnInParens) return urnInParens[1].trim();
+
+  return null;
+}
+
+function extractRequestedSyncToken(req) {
+  const bodyToken = parseSyncTokenFromBody(req.body);
+  if (bodyToken) return bodyToken;
+
+  const headerToken = typeof req.headers['sync-token'] === 'string'
+    ? req.headers['sync-token'].trim()
+    : null;
+  if (headerToken) return headerToken;
+
+  const ifHeaderToken = parseSyncTokenFromIfHeader(req.headers.if);
+  if (ifHeaderToken) return ifHeaderToken;
+
+  return null;
+}
+
+function syncTokenInvalidResponse(res, currentSyncToken) {
+  const body = `
+    <d:error xmlns:d="DAV:">
+      <d:valid-sync-token>${escapeXml(currentSyncToken)}</d:valid-sync-token>
+    </d:error>`;
+  return res.status(403).type('application/xml; charset=utf-8').send(body);
+}
+
+function buildEventCalendarData(row) {
+  const summaryWho = (row.title === 'Maintenance' || row.title === 'Shared') ? row.title : row.username;
+  const stampSource = row.created_at || row.start_time;
+  return [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'PRODID:-//PlaneScheduler//Reservations//EN',
+    'BEGIN:VEVENT',
+    `UID:${caldavUidForReservation(row.id)}`,
+    `DTSTAMP:${toIcalLocal(stampSource)}`,
+    `DTSTART:${toIcalLocal(row.start_time)}`,
+    `DTEND:${toIcalLocal(row.end_time)}`,
+    `SUMMARY:${row.tail_number} - ${summaryWho}`,
+    `DESCRIPTION:${(row.notes || '').replace(/\r?\n/g, '\\n')}`,
+    'END:VEVENT',
+    'END:VCALENDAR',
+    ''
+  ].join('\r\n');
 }
 
 function isCalendarItemPath(path, username) {
@@ -349,7 +599,7 @@ async function getReservationRows(userId) {
        LEFT JOIN caldav_item_mappings m ON m.reservation_id = r.id AND m.user_id = ?
        JOIN aircraft a ON r.aircraft_id = a.id
        JOIN users u ON r.user_id = u.id
-      ORDER BY r.start_time ASC`,
+      ORDER BY r.start_time ASC, r.id ASC`,
     [userId]
   );
   return rows;
@@ -758,8 +1008,10 @@ router.all('*', async (req, res) => {
     }
 
     if (path === '/calendars/' + username + '/reservations') {
+      const rows = await getReservationRows(req.user.id);
+      const syncToken = encodeSyncToken(syncStateFromRows(rows, username));
+
       if (depth === '1') {
-        const rows = await getReservationRows(req.user.id);
         const itemResponses = rows.map((row) => {
           const itemPath = row.href_path || defaultItemPathForReservation(username, row.id);
           return `
@@ -786,6 +1038,8 @@ router.all('*', async (req, res) => {
               <cal:supported-calendar-component-set>
                 <cal:comp name="VEVENT"/>
               </cal:supported-calendar-component-set>
+              ${supportedReportSetXml()}
+              <d:sync-token>${escapeXml(syncToken)}</d:sync-token>
               ${writablePrivilegeXml()}
             </d:prop>
             <d:status>HTTP/1.1 200 OK</d:status>
@@ -804,6 +1058,8 @@ router.all('*', async (req, res) => {
               <cal:supported-calendar-component-set>
                 <cal:comp name="VEVENT"/>
               </cal:supported-calendar-component-set>
+              ${supportedReportSetXml()}
+              <d:sync-token>${escapeXml(syncToken)}</d:sync-token>
               ${writablePrivilegeXml()}
             </d:prop>
             <d:status>HTTP/1.1 200 OK</d:status>
@@ -822,40 +1078,145 @@ router.all('*', async (req, res) => {
 
     try {
       const rows = await getReservationRows(req.user.id);
-      const events = rows.map((row) => {
-        const itemPath = row.href_path || defaultItemPathForReservation(username, row.id);
-        const summaryWho = (row.title === 'Maintenance' || row.title === 'Shared') ? row.title : row.username;
-        const stampSource = row.created_at || row.start_time;
-        const eventIcs = [
-          'BEGIN:VCALENDAR',
-          'VERSION:2.0',
-          'PRODID:-//PlaneScheduler//Reservations//EN',
-          'BEGIN:VEVENT',
-          `UID:${caldavUidForReservation(row.id)}`,
-          `DTSTAMP:${toIcalLocal(stampSource)}`,
-          `DTSTART:${toIcalLocal(row.start_time)}`,
-          `DTEND:${toIcalLocal(row.end_time)}`,
-          `SUMMARY:${row.tail_number} - ${summaryWho}`,
-          `DESCRIPTION:${(row.notes || '').replace(/\r?\n/g, '\\n')}`,
-          'END:VEVENT',
-          'END:VCALENDAR',
-          ''
-        ].join('\r\n');
+      const syncEntries = syncStateFromRows(rows, username);
+      const currentSyncToken = encodeSyncToken(syncEntries);
+      const currentByHref = new Map();
+      rows.forEach((row) => {
+        const hrefPath = row.href_path || defaultItemPathForReservation(username, row.id);
+        currentByHref.set(hrefPath, row);
+      });
 
+      if (isSyncCollectionReport(req.body)) {
+        const requestedToken = extractRequestedSyncToken(req);
+        const previousMap = decodeSyncToken(requestedToken);
+        const hasRequestedToken = typeof requestedToken === 'string' && requestedToken.length > 0;
+
+        if (previousMap) {
+          const deltaResponses = [];
+
+          for (const [hrefPath, row] of currentByHref.entries()) {
+            const nextEtag = caldavItemEtag(row);
+            const previousEtag = previousMap.get(hrefPath);
+            if (previousEtag === nextEtag) continue;
+
+            deltaResponses.push(`
+          <d:response>
+            <d:href>${escapeXml(rootPath + hrefPath)}</d:href>
+            <d:propstat>
+              <d:prop>
+                <d:getetag>${nextEtag}</d:getetag>
+                <cal:calendar-data>${escapeXml(buildEventCalendarData(row))}</cal:calendar-data>
+              </d:prop>
+              <d:status>HTTP/1.1 200 OK</d:status>
+            </d:propstat>
+          </d:response>`);
+          }
+
+          for (const [oldHrefPath] of previousMap.entries()) {
+            if (currentByHref.has(oldHrefPath)) continue;
+            deltaResponses.push(`
+          <d:response>
+            <d:href>${escapeXml(rootPath + oldHrefPath)}</d:href>
+            <d:status>HTTP/1.1 404 Not Found</d:status>
+          </d:response>`);
+          }
+
+          const body = `
+        <d:response>
+          <d:href>${escapeXml(calendarPath + '/')}</d:href>
+          <d:propstat>
+            <d:prop>
+              <d:sync-token>${escapeXml(currentSyncToken)}</d:sync-token>
+            </d:prop>
+            <d:status>HTTP/1.1 200 OK</d:status>
+          </d:propstat>
+        </d:response>${deltaResponses.join('')}`;
+
+          return res.status(207).type('application/xml; charset=utf-8').send(multistatus(body));
+        }
+
+        if (hasRequestedToken) {
+          // Never fall back to a full listing for a malformed/expired sync token.
+          // Clients can treat that as mass "added" items and duplicate local entries.
+          return syncTokenInvalidResponse(res, currentSyncToken);
+        }
+      }
+
+      const requestedProps = parseRequestedPropsFromReportBody(req.body);
+      const responseForRow = (row, itemPath) => {
+        const eventIcs = buildEventCalendarData(row);
+        const etag = caldavItemEtag(row);
+        const props = [];
+
+        if (requestedProps.includeEtag) {
+          props.push(`<d:getetag>${etag}</d:getetag>`);
+        }
+
+        if (requestedProps.includeCalendarData) {
+          props.push(`<cal:calendar-data>${escapeXml(eventIcs)}</cal:calendar-data>`);
+        }
+
+        const propXml = props.join('');
         return `
           <d:response>
             <d:href>${escapeXml(rootPath + itemPath)}</d:href>
             <d:propstat>
-              <d:prop>
-                <d:getetag>${caldavItemEtag(row)}</d:getetag>
-                <cal:calendar-data>${escapeXml(eventIcs)}</cal:calendar-data>
-              </d:prop>
+              <d:prop>${propXml}</d:prop>
               <d:status>HTTP/1.1 200 OK</d:status>
             </d:propstat>
           </d:response>`;
-      }).join('');
+      };
 
-      return res.status(207).type('application/xml; charset=utf-8').send(multistatus(events));
+      if (isCalendarMultigetReport(req.body)) {
+        const requestedPaths = parseRequestedItemHrefsFromReportBody(req.body, rootPath, username);
+        const responses = [];
+
+        requestedPaths.forEach((itemPath) => {
+          const row = currentByHref.get(itemPath);
+          if (!row) {
+            responses.push(`
+          <d:response>
+            <d:href>${escapeXml(rootPath + itemPath)}</d:href>
+            <d:status>HTTP/1.1 404 Not Found</d:status>
+          </d:response>`);
+            return;
+          }
+
+          responses.push(responseForRow(row, itemPath));
+        });
+
+        return res.status(207).type('application/xml; charset=utf-8').send(multistatus(responses.join('')));
+      }
+
+      if (isCalendarQueryReport(req.body)) {
+        const range = parseTimeRangeFromCalendarQuery(req.body);
+        const events = rows
+          .filter((row) => rowIntersectsTimeRange(row, range))
+          .map((row) => {
+            const itemPath = row.href_path || defaultItemPathForReservation(username, row.id);
+            return responseForRow(row, itemPath);
+          })
+          .join('');
+
+        return res.status(207).type('application/xml; charset=utf-8').send(multistatus(events));
+      }
+
+      const events = rows.map((row) => {
+        const itemPath = row.href_path || defaultItemPathForReservation(username, row.id);
+        return responseForRow(row, itemPath);
+      }).join('');
+      const body = `
+        <d:response>
+          <d:href>${escapeXml(calendarPath + '/')}</d:href>
+          <d:propstat>
+            <d:prop>
+              <d:sync-token>${escapeXml(currentSyncToken)}</d:sync-token>
+            </d:prop>
+            <d:status>HTTP/1.1 200 OK</d:status>
+          </d:propstat>
+        </d:response>${events}`;
+
+      return res.status(207).type('application/xml; charset=utf-8').send(multistatus(body));
     } catch (err) {
       console.error('CalDAV REPORT error:', err);
       return res.status(500).send('Failed to build report');
