@@ -19,6 +19,7 @@ const subscriptionRoutes = require('./routes/subscriptions');
 const settingsRoutes = require('./routes/settings');
 const pageRoutes = require('./routes/pages');
 const caldavRoutes = require('./routes/caldav');
+const maintenanceRoutes = require('./routes/maintenance');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -108,6 +109,8 @@ app.use('/api/users', ensureAdmin, userRoutes);
 app.use('/api/subscriptions', ensureAuthenticated, subscriptionRoutes);
 app.use('/api/settings', ensureAuthenticated, settingsRoutes);
 app.use('/caldav', caldavRoutes);
+app.use('/api/maintenance', ensureAuthenticated, maintenanceRoutes.api);
+app.use('/maintenance', ensureAuthenticated, maintenanceRoutes);
 
 // Error handler
 app.use((err, req, res, next) => {

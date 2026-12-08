@@ -192,3 +192,4 @@ router.delete('/:id', ensureAdmin, async (req, res) => {
 });
 
 module.exports = router;
+module.exports.AIRCRAFT_WITH_TOTALS_SQL = AIRCRAFT_WITH_TOTALS_SQL;

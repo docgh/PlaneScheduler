@@ -118,6 +118,30 @@ async function ensureCaldavItemMappingsTable(connection) {
   );
 }
 
+// Scheduled maintenance items. Column names match the imported JSSI CSV export.
+async function ensureMaintenanceTable(connection) {
+  await connection.query(
+    `CREATE TABLE IF NOT EXISTS maintenance (
+      id INT AUTO_INCREMENT PRIMARY KEY,
+      \`Item Code\` DOUBLE,
+      \`Position\` VARCHAR(50),
+      \`Description\` VARCHAR(250),
+      \`Type\` VARCHAR(50),
+      \`Interval Months\` INT,
+      \`Interval Hours\` INT,
+      \`Interval Landings\` INT,
+      \`Last Completed Date\` VARCHAR(50),
+      \`Last Completed Hours\` INT,
+      \`Last Completed Landings\` INT,
+      \`Due Next Date\` VARCHAR(50),
+      \`Due Next Hours\` INT,
+      \`Due Next Landings\` INT,
+      \`Status\` VARCHAR(50),
+      \`Aircraft\` INT
+    ) ENGINE=InnoDB`
+  );
+}
+
 async function initializeDatabase() {
   const connection = await pool.getConnection();
   try {
@@ -141,6 +165,7 @@ async function initializeDatabase() {
     await ensureReservationFlightDataColumns(connection);
     await ensureAircraftHobbsOffsetColumns(connection);
     await ensureCaldavItemMappingsTable(connection);
+    await ensureMaintenanceTable(connection);
 
     console.log('Database initialized successfully');
   } catch (err) {

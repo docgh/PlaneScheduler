@@ -359,8 +359,12 @@ router.put(
             `UPDATE reservations SET aircraft_id = ?, user_id = ?, title = ?, start_time = ?, end_time = ?, notes = ?, start_hobbs = ?, end_hobbs = ? WHERE id = ?`,
             [aircraft_id, assignedUserId, title, start_time, end_time, notes || null, start_hobbs, end_hobbs, req.params.id]
           );
-          // Update aircraft lastHobbs
-          await pool.query('UPDATE aircraft SET last_hobbs = ? WHERE id = ?', [end_hobbs, reservation.aircraft_id]);
+          // Update aircraft lastHobbs only if it moves forward, so editing an
+          // older reservation doesn't roll the aircraft's Hobbs back
+          await pool.query(
+            'UPDATE aircraft SET last_hobbs = ? WHERE id = ? AND last_hobbs <= ?',
+            [end_hobbs, reservation.aircraft_id, end_hobbs]
+          );
         } else {
           await pool.query(
             `UPDATE reservations SET aircraft_id = ?, user_id = ?, title = ?, start_time = ?, end_time = ?, notes = ? WHERE id = ?`,
