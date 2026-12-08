@@ -296,6 +296,8 @@ document.addEventListener('DOMContentLoaded', () => {
       hobbsHtml = `
         <tr><th>Hobbs Start</th><td>${Number(r.start_hobbs).toFixed(1)}</td></tr>
         <tr><th>Hobbs End</th><td>${Number(r.end_hobbs).toFixed(1)}</td></tr>
+        <tr><th>Landings</th><td>${r.landings ?? '—'}</td></tr>
+        <tr><th>Engine Cycles</th><td>L: ${r.l_engine_cycles ?? '—'} &nbsp; R: ${r.r_engine_cycles ?? '—'}</td></tr>
         <tr><th>Completed</th><td>${formatDT(r.completed_at)}</td></tr>
       `;
     }
@@ -346,10 +348,13 @@ document.addEventListener('DOMContentLoaded', () => {
           hobbsGroup.classList.remove('d-none');
           document.getElementById('resStartHobbs').value = r.start_hobbs != null ? Number(r.start_hobbs).toFixed(1) : '';
           document.getElementById('resEndHobbs').value = r.end_hobbs != null ? Number(r.end_hobbs).toFixed(1) : '';
+          document.getElementById('resLandings').value = r.landings ?? '';
+          document.getElementById('resLCycles').value = r.l_engine_cycles ?? '';
+          document.getElementById('resRCycles').value = r.r_engine_cycles ?? '';
         } else {
           hobbsGroup.classList.add('d-none');
-          document.getElementById('resStartHobbs').value = '';
-          document.getElementById('resEndHobbs').value = '';
+          ['resStartHobbs', 'resEndHobbs', 'resLandings', 'resLCycles', 'resRCycles']
+            .forEach((id) => { document.getElementById(id).value = ''; });
         }
 
         new bootstrap.Modal(document.getElementById('reservationModal')).show();
@@ -385,6 +390,9 @@ document.addEventListener('DOMContentLoaded', () => {
         // Pre-populate Hobbs start from aircraft lastHobbs
         document.getElementById('compStartHobbs').value = r.last_hobbs ? Number(r.last_hobbs).toFixed(1) : '0.0';
         document.getElementById('compEndHobbs').value = '';
+        document.getElementById('compLandings').value = '';
+        document.getElementById('compLCycles').value = '';
+        document.getElementById('compRCycles').value = '';
         document.getElementById('compError').classList.add('d-none');
         // Store reservation id for submission
         document.getElementById('completeForm').dataset.reservationId = r.id;
@@ -399,7 +407,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (r.completed_at && isAdmin) {
       uncompBtn.classList.remove('d-none');
       uncompBtn.onclick = async () => {
-        if (!confirm('Remove completed status from this reservation? Hobbs values will be cleared.')) return;
+        if (!confirm('Remove completed status from this reservation? Hobbs, landings and engine cycle values will be cleared.')) return;
         try {
           await api(`/api/reservations/${r.id}/uncomplete`, { method: 'POST' });
           bootstrap.Modal.getInstance(document.getElementById('reservationDetailModal')).hide();
@@ -485,6 +493,13 @@ document.addEventListener('DOMContentLoaded', () => {
         payload.start_hobbs = parseFloat(sh);
         payload.end_hobbs = parseFloat(eh);
       }
+      const counts = readFlightCounts('resLandings', 'resLCycles', 'resRCycles', false);
+      if (counts.error) {
+        errDiv.textContent = counts.error;
+        errDiv.classList.remove('d-none');
+        return;
+      }
+      Object.assign(payload, counts.values);
     }
 
     if (!payload.aircraft_id || !payload.title || !payload.start_time || !payload.end_time) {
@@ -700,12 +715,19 @@ document.addEventListener('DOMContentLoaded', () => {
       return;
     }
 
+    const counts = readFlightCounts('compLandings', 'compLCycles', 'compRCycles', true);
+    if (counts.error) {
+      errDiv.textContent = counts.error;
+      errDiv.classList.remove('d-none');
+      return;
+    }
+
     btn.disabled = true;
     spinner.classList.remove('d-none');
     try {
       await api(`/api/reservations/${reservationId}/complete`, {
         method: 'POST',
-        body: JSON.stringify({ start_hobbs, end_hobbs }),
+        body: JSON.stringify({ start_hobbs, end_hobbs, ...counts.values }),
       });
       bootstrap.Modal.getInstance(document.getElementById('completeModal')).hide();
       document.getElementById('completeForm').reset();
@@ -720,6 +742,31 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   // ---------- Utility ----------
+  // Read landings + L/R engine cycles from the given inputs.
+  // Blank engine cycles default to the number of landings.
+  function readFlightCounts(landingsId, leftId, rightId, requireLandings) {
+    const read = (id, label) => {
+      const raw = document.getElementById(id).value.trim();
+      if (raw === '') return { value: null };
+      if (!/^\d+$/.test(raw)) return { error: `${label} must be a non-negative whole number` };
+      return { value: parseInt(raw, 10) };
+    };
+    const landings = read(landingsId, 'Landings');
+    if (landings.error) return landings;
+    if (requireLandings && landings.value === null) return { error: 'Please enter the number of landings' };
+    const left = read(leftId, 'L engine cycles');
+    if (left.error) return left;
+    const right = read(rightId, 'R engine cycles');
+    if (right.error) return right;
+    return {
+      values: {
+        landings: landings.value,
+        l_engine_cycles: left.value ?? landings.value,
+        r_engine_cycles: right.value ?? landings.value,
+      },
+    };
+  }
+
   function escapeHtml(str) {
     const div = document.createElement('div');
     div.textContent = str;

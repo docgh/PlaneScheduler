@@ -3,6 +3,36 @@ const { body, validationResult } = require('express-validator');
 const pool = require('../config/db');
 const { notifyNewReservation } = require('../services/email');
 
+// Parse landings / engine cycle counts from a request body.
+// Blank engine cycles default to the number of landings.
+// Returns { values: { landings, r_engine_cycles, l_engine_cycles } } or { error }.
+function parseFlightCounts(body, { requireLandings = false } = {}) {
+  const isBlank = (v) => v === undefined || v === null || String(v).trim() === '';
+  const parse = (v, label) => {
+    if (isBlank(v)) return { value: null };
+    const s = String(v).trim();
+    if (!/^\d+$/.test(s)) return { error: `${label} must be a non-negative whole number` };
+    return { value: parseInt(s, 10) };
+  };
+
+  const landings = parse(body.landings, 'Landings');
+  if (landings.error) return { error: landings.error };
+  if (requireLandings && landings.value === null) return { error: 'Landings is required' };
+
+  const right = parse(body.r_engine_cycles, 'R engine cycles');
+  if (right.error) return { error: right.error };
+  const left = parse(body.l_engine_cycles, 'L engine cycles');
+  if (left.error) return { error: left.error };
+
+  return {
+    values: {
+      landings: landings.value,
+      r_engine_cycles: right.value ?? landings.value,
+      l_engine_cycles: left.value ?? landings.value,
+    },
+  };
+}
+
 // GET /api/reservations/usage-csv?aircraft_id=&start=&end=
 router.get('/usage-csv', async (req, res) => {
   try {
@@ -19,7 +49,8 @@ router.get('/usage-csv', async (req, res) => {
     let query = `
       SELECT r.id, a.tail_number, a.make, a.model, u.username, r.title AS type,
              r.start_time, r.end_time, r.start_hobbs, r.end_hobbs,
-             (r.end_hobbs - r.start_hobbs) AS hobbs_used, r.completed_at, r.notes
+             (r.end_hobbs - r.start_hobbs) AS hobbs_used,
+             r.landings, r.r_engine_cycles, r.l_engine_cycles, r.completed_at, r.notes
       FROM reservations r
       JOIN aircraft a ON r.aircraft_id = a.id
       JOIN users u ON r.user_id = u.id
@@ -43,7 +74,7 @@ router.get('/usage-csv', async (req, res) => {
       return s;
     }
 
-    const headers = ['ID', 'Tail Number', 'User', 'Type', 'Start', 'End', 'Hobbs Start', 'Hobbs End', 'Hobbs Used', 'Completed', 'Notes'];
+    const headers = ['ID', 'Tail Number', 'User', 'Type', 'Start', 'End', 'Hobbs Start', 'Hobbs End', 'Hobbs Used', 'Landings', 'R Engine Cycles', 'L Engine Cycles', 'Completed', 'Notes'];
     const csvRows = [headers.join(',')];
     rows.forEach(r => {
       const line = [
@@ -56,6 +87,9 @@ router.get('/usage-csv', async (req, res) => {
         r.start_hobbs ?? '',
         r.end_hobbs ?? '',
         r.hobbs_used ?? '',
+        r.landings ?? '',
+        r.r_engine_cycles ?? '',
+        r.l_engine_cycles ?? '',
         `"${new Date(r.completed_at).toISOString()}"`,
         `"${sanitizeCsvCell((r.notes || '')).replace(/"/g, '""')}"`,
       ];
@@ -81,6 +115,7 @@ router.get('/', async (req, res) => {
              DATE_FORMAT(r.start_time, '%Y-%m-%dT%H:%i:%s') AS start_time,
              DATE_FORMAT(r.end_time, '%Y-%m-%dT%H:%i:%s') AS end_time,
              r.notes, r.start_hobbs, r.end_hobbs,
+             r.landings, r.r_engine_cycles, r.l_engine_cycles,
              DATE_FORMAT(r.completed_at, '%Y-%m-%dT%H:%i:%s') AS completed_at,
              DATE_FORMAT(r.created_at, '%Y-%m-%dT%H:%i:%s') AS created_at,
              a.tail_number, a.make, a.model, a.last_hobbs, u.username
@@ -200,6 +235,12 @@ router.post('/:id/complete', async (req, res) => {
       return res.status(400).json({ error: 'Hobbs end must be >= Hobbs start' });
     }
 
+    const counts = parseFlightCounts(req.body, { requireLandings: true });
+    if (counts.error) {
+      return res.status(400).json({ error: counts.error });
+    }
+    const { landings, r_engine_cycles, l_engine_cycles } = counts.values;
+
     const [rows] = await pool.query(
       'SELECT * FROM reservations WHERE id = ?',
       [req.params.id]
@@ -221,12 +262,13 @@ router.post('/:id/complete', async (req, res) => {
       return res.status(400).json({ error: 'Reservation already completed' });
     }
 
-    // Update reservation with hobbs and completed timestamp
+    // Update reservation with hobbs, landings, engine cycles and completed timestamp
     await pool.query(
       `UPDATE reservations
-       SET start_hobbs = ?, end_hobbs = ?, completed_at = NOW()
+       SET start_hobbs = ?, end_hobbs = ?, landings = ?, r_engine_cycles = ?, l_engine_cycles = ?,
+           completed_at = NOW()
        WHERE id = ?`,
-      [start_hobbs, end_hobbs, req.params.id]
+      [start_hobbs, end_hobbs, landings, r_engine_cycles, l_engine_cycles, req.params.id]
     );
 
     // Update aircraft lastHobbs
@@ -235,7 +277,10 @@ router.post('/:id/complete', async (req, res) => {
       [end_hobbs, reservation.aircraft_id]
     );
 
-    res.json({ message: 'Reservation completed', start_hobbs, end_hobbs });
+    res.json({
+      message: 'Reservation completed',
+      start_hobbs, end_hobbs, landings, r_engine_cycles, l_engine_cycles,
+    });
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: 'Failed to complete reservation' });
@@ -294,8 +339,15 @@ router.put(
         return res.status(409).json({ error: 'Time slot conflicts with an existing reservation' });
       }
 
-      // If admin is editing a completed reservation, allow hobbs updates
+      // If admin is editing a completed reservation, allow hobbs / landings / cycles updates
       if (reservation.completed_at && req.user.privileges === 'admin') {
+        let counts = null;
+        if ('landings' in req.body || 'r_engine_cycles' in req.body || 'l_engine_cycles' in req.body) {
+          counts = parseFlightCounts(req.body);
+          if (counts.error) {
+            return res.status(400).json({ error: counts.error });
+          }
+        }
         if (start_hobbs != null && end_hobbs != null) {
           if (isNaN(Number(start_hobbs)) || isNaN(Number(end_hobbs))) {
             return res.status(400).json({ error: 'Hobbs values must be numbers' });
@@ -313,6 +365,13 @@ router.put(
           await pool.query(
             `UPDATE reservations SET aircraft_id = ?, user_id = ?, title = ?, start_time = ?, end_time = ?, notes = ? WHERE id = ?`,
             [aircraft_id, assignedUserId, title, start_time, end_time, notes || null, req.params.id]
+          );
+        }
+        if (counts) {
+          const { landings, r_engine_cycles, l_engine_cycles } = counts.values;
+          await pool.query(
+            'UPDATE reservations SET landings = ?, r_engine_cycles = ?, l_engine_cycles = ? WHERE id = ?',
+            [landings, r_engine_cycles, l_engine_cycles, req.params.id]
           );
         }
       } else {
@@ -348,7 +407,10 @@ router.post('/:id/uncomplete', async (req, res) => {
     }
 
     await pool.query(
-      'UPDATE reservations SET start_hobbs = NULL, end_hobbs = NULL, completed_at = NULL WHERE id = ?',
+      `UPDATE reservations
+       SET start_hobbs = NULL, end_hobbs = NULL, landings = NULL, r_engine_cycles = NULL,
+           l_engine_cycles = NULL, completed_at = NULL
+       WHERE id = ?`,
       [req.params.id]
     );
 

@@ -25,6 +25,14 @@ CREATE TABLE IF NOT EXISTS aircraft (
   model VARCHAR(100) NOT NULL,
   year INT,
   last_hobbs FLOAT NOT NULL DEFAULT 0,
+  ho_plane DECIMAL(10,1) NOT NULL DEFAULT 0,
+  ho_e1 DECIMAL(10,1) NOT NULL DEFAULT 0,
+  ho_e2 DECIMAL(10,1) NOT NULL DEFAULT 0,
+  ho_p1 DECIMAL(10,1) NOT NULL DEFAULT 0,
+  ho_p2 DECIMAL(10,1) NOT NULL DEFAULT 0,
+  landings INT NOT NULL DEFAULT 0,
+  e1_cycles INT NOT NULL DEFAULT 0,
+  e2_cycles INT NOT NULL DEFAULT 0,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB;
 
@@ -39,6 +47,9 @@ CREATE TABLE IF NOT EXISTS reservations (
   notes TEXT,
   start_hobbs FLOAT NULL,
   end_hobbs FLOAT NULL,
+  landings INT NULL,
+  r_engine_cycles INT NULL,
+  l_engine_cycles INT NULL,
   completed_at DATETIME NULL,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   FOREIGN KEY (aircraft_id) REFERENCES aircraft(id) ON DELETE CASCADE,

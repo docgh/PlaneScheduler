@@ -149,6 +149,18 @@
                 <label for="resEndHobbs" class="form-label">Hobbs End</label>
                 <input type="number" class="form-control" id="resEndHobbs" min="0" step="0.1" />
               </div>
+              <div class="col-md-4 mb-3">
+                <label for="resLandings" class="form-label">Landings</label>
+                <input type="number" class="form-control" id="resLandings" min="0" step="1" />
+              </div>
+              <div class="col-md-4 mb-3">
+                <label for="resLCycles" class="form-label">L Engine Cycles</label>
+                <input type="number" class="form-control" id="resLCycles" min="0" step="1" placeholder="= landings" />
+              </div>
+              <div class="col-md-4 mb-3">
+                <label for="resRCycles" class="form-label">R Engine Cycles</label>
+                <input type="number" class="form-control" id="resRCycles" min="0" step="1" placeholder="= landings" />
+              </div>
             </div>
             <div id="resError" class="alert alert-danger d-none"></div>
           </form>
@@ -257,6 +269,21 @@
               <label for="compEndHobbs" class="form-label">Hobbs End</label>
               <input type="number" class="form-control" id="compEndHobbs" min="0" step="0.1" required />
             </div>
+            <div class="mb-3">
+              <label for="compLandings" class="form-label">Landings</label>
+              <input type="number" class="form-control" id="compLandings" min="0" step="1" required />
+            </div>
+            <div class="row">
+              <div class="col-6 mb-3">
+                <label for="compLCycles" class="form-label">L Engine Cycles</label>
+                <input type="number" class="form-control" id="compLCycles" min="0" step="1" placeholder="= landings" />
+              </div>
+              <div class="col-6 mb-3">
+                <label for="compRCycles" class="form-label">R Engine Cycles</label>
+                <input type="number" class="form-control" id="compRCycles" min="0" step="1" placeholder="= landings" />
+              </div>
+            </div>
+            <div class="form-text mb-3">Engine cycles left blank default to the number of landings.</div>
             <div id="compError" class="alert alert-danger d-none"></div>
           </form>
         </div>

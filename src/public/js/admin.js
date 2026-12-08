@@ -240,6 +240,41 @@ document.addEventListener('DOMContentLoaded', () => {
   };
 
   // ---------- Aircraft Management (admin) ----------
+  // Hobbs offset columns and their form input ids
+  const HOBBS_OFFSETS = [
+    ['ho_plane', 'acfHoPlane'],
+    ['ho_e1', 'acfHoE1'],
+    ['ho_e2', 'acfHoE2'],
+    ['ho_p1', 'acfHoP1'],
+    ['ho_p2', 'acfHoP2'],
+  ];
+  // Base landing / engine cycle counts and their form input ids
+  const BASE_COUNTS = [
+    ['landings', 'acfLandings'],
+    ['e1_cycles', 'acfE1Cycles'],
+    ['e2_cycles', 'acfE2Cycles'],
+  ];
+  // Second line under a time column: [total field, base field, label]
+  const COUNT_UNDER_TIME = {
+    ho_plane: ['total_landings', 'landings', 'ldg'],
+    ho_e1: ['total_e1_cycles', 'e1_cycles', 'cyc'],
+    ho_e2: ['total_e2_cycles', 'e2_cycles', 'cyc'],
+  };
+
+  function timeCell(ac, field) {
+    const time = hobbsWithOffset(ac, field);
+    const count = COUNT_UNDER_TIME[field];
+    if (!count) return `<td title="Offset: ${Number(ac[field] || 0).toFixed(1)}">${time}</td>`;
+    const [totalField, baseField, label] = count;
+    return `<td title="Offset: ${Number(ac[field] || 0).toFixed(1)}; base ${label}: ${Number(ac[baseField] || 0)}">
+            ${time}<br /><small class="text-muted">${Number(ac[totalField] || 0)} ${label}</small>
+          </td>`;
+  }
+
+  function hobbsWithOffset(ac, field) {
+    return (Number(ac.last_hobbs || 0) + Number(ac[field] || 0)).toFixed(1);
+  }
+
   async function loadAircraftManagement() {
     try {
       const acList = await api('/api/aircraft');
@@ -251,6 +286,7 @@ document.addEventListener('DOMContentLoaded', () => {
           <td>${escapeHtml(ac.model)}</td>
           <td>${ac.year || '—'}</td>
           <td>${Number(ac.last_hobbs).toFixed(1)}</td>
+          ${HOBBS_OFFSETS.map(([f]) => timeCell(ac, f)).join('')}
           <td>
             <div class="d-flex gap-1">
               <button class="btn btn-sm btn-outline-primary" data-action="edit-aircraft" data-id="${ac.id}" title="Edit">
@@ -276,6 +312,8 @@ document.addEventListener('DOMContentLoaded', () => {
       document.getElementById('aircraftForm').reset();
       document.getElementById('acfId').value = '';
       document.getElementById('acfHobbs').value = '0.0';
+      HOBBS_OFFSETS.forEach(([, inputId]) => { document.getElementById(inputId).value = '0.0'; });
+      BASE_COUNTS.forEach(([, inputId]) => { document.getElementById(inputId).value = '0'; });
       document.getElementById('acfError').classList.add('d-none');
       new bootstrap.Modal(document.getElementById('aircraftFormModal')).show();
     });
@@ -291,6 +329,8 @@ document.addEventListener('DOMContentLoaded', () => {
       document.getElementById('acfModel').value = ac.model;
       document.getElementById('acfYear').value = ac.year || '';
       document.getElementById('acfHobbs').value = ac.last_hobbs ? Number(ac.last_hobbs).toFixed(1) : '0.0';
+      HOBBS_OFFSETS.forEach(([f, inputId]) => { document.getElementById(inputId).value = Number(ac[f] || 0).toFixed(1); });
+      BASE_COUNTS.forEach(([f, inputId]) => { document.getElementById(inputId).value = ac[f] || 0; });
       document.getElementById('acfError').classList.add('d-none');
       new bootstrap.Modal(document.getElementById('aircraftFormModal')).show();
     } catch (err) {
@@ -326,6 +366,12 @@ document.addEventListener('DOMContentLoaded', () => {
         year: document.getElementById('acfYear').value ? parseInt(document.getElementById('acfYear').value, 10) : null,
         last_hobbs: parseFloat(document.getElementById('acfHobbs').value) || 0,
       };
+      HOBBS_OFFSETS.forEach(([f, inputId]) => {
+        payload[f] = parseFloat(document.getElementById(inputId).value) || 0;
+      });
+      BASE_COUNTS.forEach(([f, inputId]) => {
+        payload[f] = parseInt(document.getElementById(inputId).value, 10) || 0;
+      });
 
       if (!payload.tail_number || !payload.make || !payload.model) {
         errDiv.textContent = 'Tail number, make, and model are required';

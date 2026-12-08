@@ -88,6 +88,11 @@
                 <th>Model</th>
                 <th>Year</th>
                 <th>Hobbs</th>
+                <th title="Airframe time (Hobbs + offset) / total landings">Plane<br /></th>
+                <th title="Engine 1 time (Hobbs + offset) / total cycles">Eng 1<br /></th>
+                <th title="Engine 2 time (Hobbs + offset) / total cycles">Eng 2<br /></th>
+                <th title="Prop 1 time (Hobbs + offset)">Prop 1</th>
+                <th title="Prop 2 time (Hobbs + offset)">Prop 2</th>
                 <th>Actions</th>
               </tr>
             </thead>
@@ -213,6 +218,48 @@
                 <input type="number" class="form-control" id="acfHobbs" min="0" step="0.1" value="0" />
               </div>
             </div>
+            <fieldset class="mb-3">
+              <legend class="form-label fs-6 mb-1">Hobbs Offsets <span class="text-muted small">(added to Hobbs to get actual time)</span></legend>
+              <div class="row g-2">
+                <div class="col">
+                  <label for="acfHoPlane" class="form-label small mb-0">Plane</label>
+                  <input type="number" class="form-control form-control-sm" id="acfHoPlane" step="0.1" value="0.0" />
+                </div>
+                <div class="col">
+                  <label for="acfHoE1" class="form-label small mb-0">Engine 1</label>
+                  <input type="number" class="form-control form-control-sm" id="acfHoE1" step="0.1" value="0.0" />
+                </div>
+                <div class="col">
+                  <label for="acfHoE2" class="form-label small mb-0">Engine 2</label>
+                  <input type="number" class="form-control form-control-sm" id="acfHoE2" step="0.1" value="0.0" />
+                </div>
+                <div class="col">
+                  <label for="acfHoP1" class="form-label small mb-0">Prop 1</label>
+                  <input type="number" class="form-control form-control-sm" id="acfHoP1" step="0.1" value="0.0" />
+                </div>
+                <div class="col">
+                  <label for="acfHoP2" class="form-label small mb-0">Prop 2</label>
+                  <input type="number" class="form-control form-control-sm" id="acfHoP2" step="0.1" value="0.0" />
+                </div>
+              </div>
+            </fieldset>
+            <fieldset class="mb-3">
+              <legend class="form-label fs-6 mb-1">Base Counts <span class="text-muted small">(before reservation tracking)</span></legend>
+              <div class="row g-2">
+                <div class="col">
+                  <label for="acfLandings" class="form-label small mb-0">Landings</label>
+                  <input type="number" class="form-control form-control-sm" id="acfLandings" min="0" step="1" value="0" />
+                </div>
+                <div class="col">
+                  <label for="acfE1Cycles" class="form-label small mb-0">Engine 1 Cycles</label>
+                  <input type="number" class="form-control form-control-sm" id="acfE1Cycles" min="0" step="1" value="0" />
+                </div>
+                <div class="col">
+                  <label for="acfE2Cycles" class="form-label small mb-0">Engine 2 Cycles</label>
+                  <input type="number" class="form-control form-control-sm" id="acfE2Cycles" min="0" step="1" value="0" />
+                </div>
+              </div>
+            </fieldset>
             <div id="acfError" class="alert alert-danger d-none"></div>
           </form>
         </div>

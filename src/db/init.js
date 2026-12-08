@@ -49,6 +49,59 @@ async function ensureDefaultAircraftColumn(connection) {
   }
 }
 
+async function ensureReservationFlightDataColumns(connection) {
+  const columns = ['landings', 'r_engine_cycles', 'l_engine_cycles'];
+  let after = 'end_hobbs';
+  for (const col of columns) {
+    const [rows] = await connection.query(
+      `SELECT 1
+         FROM information_schema.columns
+        WHERE table_schema = DATABASE()
+          AND table_name = 'reservations'
+          AND column_name = ?
+        LIMIT 1`,
+      [col]
+    );
+    if (rows.length === 0) {
+      await connection.query(`ALTER TABLE reservations ADD COLUMN ${col} INT NULL AFTER ${after}`);
+    }
+    after = col;
+  }
+}
+
+// Hobbs offsets plus base landing / engine cycle counts (pre-reservation tracking)
+async function ensureAircraftHobbsOffsetColumns(connection) {
+  const columns = [
+    ['ho_plane', 'DECIMAL(10,1)'],
+    ['ho_e1', 'DECIMAL(10,1)'],
+    ['ho_e2', 'DECIMAL(10,1)'],
+    ['ho_p1', 'DECIMAL(10,1)'],
+    ['ho_p2', 'DECIMAL(10,1)'],
+    ['landings', 'INT'],
+    ['e1_cycles', 'INT'],
+    ['e2_cycles', 'INT'],
+  ];
+  let after = 'last_hobbs';
+  for (const [col, type] of columns) {
+    const [rows] = await connection.query(
+      `SELECT DATA_TYPE AS dataType
+         FROM information_schema.columns
+        WHERE table_schema = DATABASE()
+          AND table_name = 'aircraft'
+          AND column_name = ?
+        LIMIT 1`,
+      [col]
+    );
+    if (rows.length === 0) {
+      await connection.query(`ALTER TABLE aircraft ADD COLUMN ${col} ${type} NOT NULL DEFAULT 0 AFTER ${after}`);
+    } else if (type.startsWith('DECIMAL') && rows[0].dataType.toLowerCase() !== 'decimal') {
+      // Hobbs offsets were originally INT; widen to allow tenths
+      await connection.query(`ALTER TABLE aircraft MODIFY COLUMN ${col} ${type} NOT NULL DEFAULT 0`);
+    }
+    after = col;
+  }
+}
+
 async function ensureCaldavItemMappingsTable(connection) {
   await connection.query(
     `CREATE TABLE IF NOT EXISTS caldav_item_mappings (
@@ -85,6 +138,8 @@ async function initializeDatabase() {
     }
 
     await ensureDefaultAircraftColumn(connection);
+    await ensureReservationFlightDataColumns(connection);
+    await ensureAircraftHobbsOffsetColumns(connection);
     await ensureCaldavItemMappingsTable(connection);
 
     console.log('Database initialized successfully');
