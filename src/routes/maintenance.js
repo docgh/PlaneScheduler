@@ -183,6 +183,43 @@ router.get('/', async (req, res) => {
 
 const apiRouter = require('express').Router();
 
+// GET /api/maintenance/overdue?aircraft_id= — aircraft with overdue items
+// (excluding "On Condition" items). Returns [{ aircraft_id, tail_number, overdue }].
+apiRouter.get('/overdue', async (req, res) => {
+  try {
+    let sql = AIRCRAFT_WITH_TOTALS_SQL;
+    const params = [];
+    if (req.query.aircraft_id) {
+      sql += ' WHERE a.id = ?';
+      params.push(parseInt(req.query.aircraft_id, 10) || 0);
+    }
+    sql += ' ORDER BY a.tail_number';
+    const [aircraftList] = await pool.query(sql, params);
+    if (aircraftList.length === 0) return res.json([]);
+
+    const [rows] = await pool.query('SELECT * FROM maintenance WHERE Aircraft IN (?)', [
+      aircraftList.map((a) => a.id),
+    ]);
+
+    const now = new Date();
+    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const result = [];
+    for (const ac of aircraftList) {
+      const hobbs = Number(ac.last_hobbs) || 0;
+      const times = { plane: hobbs + Number(ac.ho_plane || 0) };
+      const landings = Number(ac.total_landings) || 0;
+      const overdue = rows
+        .filter((r) => Number(r.Aircraft) === ac.id)
+        .filter((r) => buildItem(r, times, landings, today).state === 'overdue').length;
+      if (overdue > 0) result.push({ aircraft_id: ac.id, tail_number: ac.tail_number, overdue });
+    }
+    res.json(result);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Failed to check maintenance' });
+  }
+});
+
 // Editable columns: [column, kind, required, max length for text]
 const MAINT_FIELDS = [
   ['Item Code', 'number', true],

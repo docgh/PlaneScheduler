@@ -579,17 +579,38 @@ document.addEventListener('DOMContentLoaded', () => {
       updateGroundedBanner(issues);
     }
 
+    // Aircraft with overdue scheduled maintenance (not "On Condition")
+    let overdueMaint = [];
+    try {
+      overdueMaint = await api(`/api/maintenance/overdue${params}`);
+    } catch (err) {
+      console.error('Failed to check overdue maintenance', err);
+    }
+    const overdueHtml = overdueMaint.map(m => `
+      <a class="list-group-item list-group-item-action list-group-item-danger issue-item"
+         href="/maintenance?aircraft_id=${encodeURIComponent(m.aircraft_id)}">
+        <div class="issue-info">
+          <div class="issue-title">
+            <i class="bi bi-wrench-adjustable"></i> <strong>Overdue maintenance items due</strong>
+          </div>
+          <div class="issue-meta">
+            ${escapeHtml(m.tail_number)} &middot; ${m.overdue} item${m.overdue === 1 ? '' : 's'} overdue
+          </div>
+        </div>
+      </a>
+    `).join('');
+
     const list = document.getElementById('issueList');
     const count = document.getElementById('issueCount');
     const openIssues = issues.filter(i => i.status !== 'resolved');
-    count.textContent = openIssues.length;
+    count.textContent = openIssues.length + overdueMaint.length;
 
     if (issues.length === 0) {
-      list.innerHTML = '<div class="list-group-item text-muted text-center py-4">No issues reported</div>';
+      list.innerHTML = overdueHtml || '<div class="list-group-item text-muted text-center py-4">No issues reported</div>';
       return;
     }
 
-    list.innerHTML = issues.map(issue => {
+    list.innerHTML = overdueHtml + issues.map(issue => {
       const canManageIssues = (currentUserPrivileges === 'admin' || currentUserPrivileges === 'maintainer');
       return `
       <div class="list-group-item issue-item ${issue.status === 'resolved' ? 'list-group-item-light' : ''}">

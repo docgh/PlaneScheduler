@@ -136,6 +136,38 @@
         </form>
       </div>
     </div>
+
+    <!-- Flight Log -->
+    <div class="card shadow-sm mb-4">
+      <div class="card-header bg-light">
+        <strong><i class="bi bi-journal-text"></i> Flight Log</strong>
+      </div>
+      <div class="card-body">
+        <form id="flightLogForm">
+          <div class="row align-items-end">
+            <div class="col-md-3 mb-3">
+              <label for="flightLogAircraft" class="form-label">Aircraft</label>
+              <select id="flightLogAircraft" class="form-select" required>
+              </select>
+            </div>
+            <div class="col-md-3 mb-3">
+              <label for="flightLogStart" class="form-label">Start Date</label>
+              <input type="date" class="form-control" id="flightLogStart" required />
+            </div>
+            <div class="col-md-3 mb-3">
+              <label for="flightLogEnd" class="form-label">End Date</label>
+              <input type="date" class="form-control" id="flightLogEnd" required />
+            </div>
+            <div class="col-md-3 mb-3">
+              <button type="button" class="btn btn-primary w-100" id="openFlightLog">
+                <i class="bi bi-box-arrow-up-right"></i> Open Flight Log
+              </button>
+            </div>
+          </div>
+          <div id="flightLogError" class="alert alert-danger d-none"></div>
+        </form>
+      </div>
+    </div>
   </div>
 
   <!-- Add/Edit User Modal -->

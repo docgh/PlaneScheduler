@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Flight Log — <%= aircraft.tail_number %> — <%= start %> to <%= end %></title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      font-family: -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      color: #111;
+      background: #fff;
+      margin: 0;
+      padding: 32px;
+      font-size: 14px;
+    }
+    .page { max-width: 1000px; margin: 0 auto; }
+    .toolbar { display: flex; justify-content: flex-end; gap: 8px; margin-bottom: 16px; }
+    .toolbar button {
+      font: inherit;
+      padding: 6px 14px;
+      border: 1px solid #888;
+      border-radius: 4px;
+      background: #f4f4f4;
+      cursor: pointer;
+    }
+    .toolbar button:hover { background: #e8e8e8; }
+    header { border-bottom: 2px solid #111; padding-bottom: 10px; margin-bottom: 16px; }
+    h1 { font-size: 22px; margin: 0 0 4px; letter-spacing: 0.5px; }
+    .meta { display: flex; flex-wrap: wrap; gap: 4px 28px; color: #333; }
+    .meta strong { color: #111; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { border: 1px solid #999; padding: 6px 8px; }
+    thead th {
+      background: #e9e9e9;
+      text-align: left;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    tbody tr:nth-child(even) td { background: #f7f7f7; }
+    .num { text-align: right; font-variant-numeric: tabular-nums; }
+    .nowrap { white-space: nowrap; }
+    tfoot td { font-weight: 600; background: #e9e9e9; }
+    .empty { text-align: center; color: #666; padding: 24px; }
+    footer { margin-top: 12px; font-size: 12px; color: #666; }
+
+    @media print {
+      @page { size: landscape; margin: 0.5in; }
+      body { padding: 0; font-size: 11pt; }
+      .page { max-width: none; }
+      .toolbar { display: none; }
+      thead { display: table-header-group; }
+      tfoot { display: table-row-group; }
+      tr { page-break-inside: avoid; }
+      thead th, tfoot td, tbody tr:nth-child(even) td {
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="page">
+    <div class="toolbar">
+      <button type="button" id="printBtn">Print</button>
+      <button type="button" id="closeBtn">Close</button>
+    </div>
+
+    <header>
+      <h1>Flight Log</h1>
+      <div class="meta">
+        <span><strong>Aircraft:</strong> <%= aircraft.tail_number %> — <%= aircraft.make %> <%= aircraft.model %><% if (aircraft.year) { %> (<%= aircraft.year %>)<% } %></span>
+        <span><strong>Period:</strong> <%= start %> to <%= end %></span>
+        <span><strong>Flights:</strong> <%= flights.length %></span>
+      </div>
+    </header>
+
+    <table>
+      <thead>
+        <tr>
+          <th>Start Date</th>
+          <th>End Date</th>
+          <th class="num">Landings</th>
+          <th class="num">Engine 1 Cycles</th>
+          <th class="num">Engine 2 Cycles</th>
+          <th class="num">End Hobbs</th>
+          <th>User</th>
+        </tr>
+      </thead>
+      <tbody>
+        <% if (flights.length === 0) { %>
+          <tr><td colspan="7" class="empty">No completed flights in this period.</td></tr>
+        <% } %>
+        <% flights.forEach(function (f) { %>
+          <tr>
+            <td class="nowrap"><%= f.start_time %></td>
+            <td class="nowrap"><%= f.end_time %></td>
+            <td class="num"><%= f.landings ?? '' %></td>
+            <td class="num"><%= f.e1_cycles ?? '' %></td>
+            <td class="num"><%= f.e2_cycles ?? '' %></td>
+            <td class="num"><%= f.end_hobbs != null ? Number(f.end_hobbs).toFixed(1) : '' %></td>
+            <td><%= f.username %></td>
+          </tr>
+        <% }) %>
+      </tbody>
+      <% if (flights.length > 0) { %>
+      <tfoot>
+        <tr>
+          <td colspan="2">Totals</td>
+          <td class="num"><%= totals.landings %></td>
+          <td class="num"><%= totals.e1_cycles %></td>
+          <td class="num"><%= totals.e2_cycles %></td>
+          <td></td>
+          <td></td>
+        </tr>
+      </tfoot>
+      <% } %>
+    </table>
+
+    <footer>Generated <%= generatedAt %></footer>
+  </div>
+
+  <script src="/js/flight-log.js"></script>
+</body>
+</html>

@@ -1,4 +1,4 @@
-// Maintenance page: aircraft selector auto-submit and "attention only" filter
+// Maintenance page: aircraft selector auto-submit, text search and "attention only" filter
 (function () {
   const select = document.getElementById('maintAircraft');
   if (select) {
@@ -6,20 +6,47 @@
   }
 
   const toggle = document.getElementById('maintAttentionOnly');
+  const search = document.getElementById('maintSearch');
   const table = document.getElementById('maintTable');
-  if (toggle && table) {
+  if (table) {
     const STORAGE_KEY = 'maintAttentionOnly';
-    const apply = () => {
-      table.querySelectorAll('tbody tr').forEach((tr) => {
-        const s = tr.dataset.state;
-        tr.classList.toggle('d-none', toggle.checked && s !== 'overdue' && s !== 'due-soon');
-      });
-    };
-    toggle.checked = localStorage.getItem(STORAGE_KEY) === '1';
-    toggle.addEventListener('change', () => {
-      localStorage.setItem(STORAGE_KEY, toggle.checked ? '1' : '0');
-      apply();
+    const noMatch = document.getElementById('maintNoMatch');
+    const rows = Array.from(table.querySelectorAll('tbody tr[data-state]'));
+    // Searchable text of each row, whitespace collapsed
+    rows.forEach((tr) => {
+      tr.dataset.search = tr.textContent.replace(/\s+/g, ' ').trim().toLowerCase();
     });
+
+    const apply = () => {
+      const attentionOnly = toggle && toggle.checked;
+      // Every word typed must appear somewhere in the row
+      const terms = (search ? search.value : '').toLowerCase().split(/\s+/).filter(Boolean);
+      let shown = 0;
+      rows.forEach((tr) => {
+        const s = tr.dataset.state;
+        const hide =
+          (attentionOnly && s !== 'overdue' && s !== 'due-soon') ||
+          !terms.every((t) => tr.dataset.search.includes(t));
+        tr.classList.toggle('d-none', hide);
+        if (!hide) shown += 1;
+      });
+      if (noMatch) noMatch.classList.toggle('d-none', shown > 0);
+      table.dispatchEvent(new CustomEvent('maint:filtered'));
+    };
+
+    if (toggle) {
+      toggle.checked = localStorage.getItem(STORAGE_KEY) === '1';
+      toggle.addEventListener('change', () => {
+        localStorage.setItem(STORAGE_KEY, toggle.checked ? '1' : '0');
+        apply();
+      });
+    }
+    if (search) {
+      search.addEventListener('input', apply);
+      search.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') { search.value = ''; apply(); }
+      });
+    }
     apply();
   }
 
@@ -199,10 +226,10 @@
       updateSelection();
     });
   }
-  // Rows hidden by the "only overdue / due soon" switch are unchecked so
-  // nothing invisible gets marked done
-  if (toggle) {
-    toggle.addEventListener('change', () => {
+  // Rows hidden by the search box or the "only overdue / due soon" switch are
+  // unchecked so nothing invisible gets marked done
+  if (table) {
+    table.addEventListener('maint:filtered', () => {
       rowBoxes().filter((b) => !isShown(b)).forEach((b) => { b.checked = false; });
       updateSelection();
     });

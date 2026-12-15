@@ -44,6 +44,19 @@ document.addEventListener('DOMContentLoaded', () => {
         sel.appendChild(opt);
       });
     }
+    // Populate flight log aircraft dropdown (one aircraft required)
+    const logSel = document.getElementById('flightLogAircraft');
+    if (logSel) {
+      const prev = logSel.value;
+      logSel.innerHTML = '';
+      aircraft.forEach(ac => {
+        const opt = document.createElement('option');
+        opt.value = ac.id;
+        opt.textContent = `${ac.tail_number} — ${ac.make} ${ac.model}`;
+        logSel.appendChild(opt);
+      });
+      if (prev && aircraft.some(ac => String(ac.id) === prev)) logSel.value = prev;
+    }
   }
 
   // ---------- User Management (admin) ----------
@@ -434,6 +447,29 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
+  // ---------- Flight Log ----------
+  const openFlightLogBtn = document.getElementById('openFlightLog');
+  if (openFlightLogBtn) {
+    openFlightLogBtn.addEventListener('click', () => {
+      const errDiv = document.getElementById('flightLogError');
+      errDiv.classList.add('d-none');
+      const acId = document.getElementById('flightLogAircraft').value;
+      const startDate = document.getElementById('flightLogStart').value;
+      const endDate = document.getElementById('flightLogEnd').value;
+
+      const showError = (msg) => {
+        errDiv.textContent = msg;
+        errDiv.classList.remove('d-none');
+      };
+      if (!acId) return showError('Please select an aircraft');
+      if (!startDate || !endDate) return showError('Please select both start and end dates');
+      if (endDate < startDate) return showError('End date must be on or after start date');
+
+      const params = new URLSearchParams({ aircraft_id: acId, start: startDate, end: endDate });
+      window.open(`/admin/flight-log?${params}`, '_blank', 'noopener');
+    });
+  }
+
   // ---------- Init ----------
   (async () => {
     const userEl = document.querySelector('[data-user-id]');
@@ -450,6 +486,8 @@ document.addEventListener('DOMContentLoaded', () => {
     thirtyAgo.setDate(today.getDate() - 30);
     document.getElementById('usageEnd').value = today.toISOString().slice(0, 10);
     document.getElementById('usageStart').value = thirtyAgo.toISOString().slice(0, 10);
+    document.getElementById('flightLogEnd').value = today.toISOString().slice(0, 10);
+    document.getElementById('flightLogStart').value = thirtyAgo.toISOString().slice(0, 10);
 
     if (currentUserPrivileges === 'admin') {
       await loadAllUsers();
